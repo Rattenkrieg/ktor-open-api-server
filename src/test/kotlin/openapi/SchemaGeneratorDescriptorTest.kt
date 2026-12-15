@@ -11,10 +11,12 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.serialization.Contextual
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
@@ -72,6 +74,23 @@ data class DescUserWithAddress(val user: DescSimpleUser, val address: DescAddres
 
 @Serializable
 data class DescOptionalFields(val required: String, val optional: String = "default", val nullable: String?)
+
+@Serializable
+data class DescNullability(
+    val plain: String,
+    val nullable: String?,
+    val nullDefault: String? = null,
+    val valueDefault: String? = "x",
+    val plainDefault: String = "y",
+    @EncodeDefault val alwaysEncoded: String? = null,
+)
+
+@Serializable
+sealed interface DescNoted {
+    @Serializable
+    @SerialName("noted")
+    data class Noted(val note: String?, val hint: String? = null) : DescNoted
+}
 
 @Serializable
 data class DescWithList(val items: List<String>, val nested: List<DescSimpleUser>)
@@ -605,6 +624,18 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
         }
     }
 
+    fun requiredOnTheWire(wireJson: Json): Set<String> {
+        val serializer = DescNullability.serializer()
+        val encodings = listOf(
+            DescNullability(plain = "p", nullable = null),
+            DescNullability("p", "n", nullDefault = "d", valueDefault = null, plainDefault = "z", alwaysEncoded = "a"),
+        ).map { wireJson.encodeToJsonElement(serializer, it).jsonObject }
+        val alwaysWritten = encodings.map { it.keys }.reduce { acc, keys -> acc intersect keys }
+        return alwaysWritten.filter { key ->
+            encodings.all { runCatching { wireJson.decodeFromJsonElement(serializer, JsonObject(it - key)) }.isFailure }
+        }.toSet()
+    }
+
     fun variant(discriminator: String, serialName: String, fields: Map<String, JsonSchema>) = TypeDefinition(
         type = "object",
         properties = fields + (discriminator to EnumDefinition(enum = setOf(serialName))),
@@ -648,12 +679,53 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
     should("handle optional and nullable fields") {
         val (schema, _) = generate(DescOptionalFields.serializer().descriptor)
         schema.shouldBeInstanceOf<TypeDefinition>()
-        // "required" is required, "optional" has default, "nullable" is nullable
-        schema.required shouldBe setOf("required")
+        // "optional" has a default, "nullable" has none
+        schema.required shouldBe setOf("required", "nullable")
         // nullable field should be OneOfDefinition with null
         val nullableProp = schema.properties!!["nullable"]
         nullableProp.shouldBeInstanceOf<OneOfDefinition>()
         nullableProp.oneOf.any { it is NullableDefinition } shouldBe true
+    }
+
+    should("require a property without a default, nullable or not, when explicitNulls is on") {
+        listOf(Json.Default, Json { encodeDefaults = true; coerceInputValues = true }).forEach { wireJson ->
+            val byDescriptor = SchemaGenerator.fromDescriptor(
+                DescNullability.serializer().descriptor, wireJson, mutableMapOf(), mutableMapOf(),
+            )
+            val byReflection = SchemaGenerator.fromTypeToSchema(
+                typeOf<DescNullability>(), wireJson, mutableMapOf(), mutableMapOf(),
+            )
+            withClue(wireJson.configuration) {
+                requiredOnTheWire(wireJson) shouldBe setOf("plain", "nullable")
+                byDescriptor.shouldBeInstanceOf<TypeDefinition>().required shouldBe setOf("plain", "nullable")
+                byReflection.shouldBeInstanceOf<TypeDefinition>().required shouldBe setOf("plain", "nullable")
+            }
+        }
+    }
+
+    should("leave a nullable property without a default optional when explicitNulls is off") {
+        val wireJson = Json { explicitNulls = false }
+        val byDescriptor = SchemaGenerator.fromDescriptor(
+            DescNullability.serializer().descriptor, wireJson, mutableMapOf(), mutableMapOf(),
+        )
+        val byReflection = SchemaGenerator.fromTypeToSchema(
+            typeOf<DescNullability>(), wireJson, mutableMapOf(), mutableMapOf(),
+        )
+        requiredOnTheWire(wireJson) shouldBe setOf("plain")
+        byDescriptor.shouldBeInstanceOf<TypeDefinition>().required shouldBe setOf("plain")
+        byReflection.shouldBeInstanceOf<TypeDefinition>().required shouldBe setOf("plain")
+    }
+
+    should("follow a hand-written descriptor, which marks an element its serializer can leave out as optional") {
+        val descriptor = buildClassSerialDescriptor("DescHandWritten") {
+            element("id", String.serializer().descriptor)
+            element("note", String.serializer().nullable.descriptor)
+            element("hint", String.serializer().nullable.descriptor, isOptional = true)
+        }
+        SchemaGenerator.fromDescriptor(descriptor, Json.Default, mutableMapOf(), mutableMapOf())
+            .shouldBeInstanceOf<TypeDefinition>().required shouldBe setOf("id", "note")
+        SchemaGenerator.fromDescriptor(descriptor, Json { explicitNulls = false }, mutableMapOf(), mutableMapOf())
+            .shouldBeInstanceOf<TypeDefinition>().required shouldBe setOf("id")
     }
 
     should("generate schema for list of primitives") {
@@ -1128,6 +1200,8 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
         }
         val kindJson = Json { classDiscriminator = "kind" }
         val outcomes = listOf(DescOutcome.Succeeded("2026-01-01"), DescOutcome.Cancelled)
+        check(Json.Default, DescNoted.serializer(), listOf(DescNoted.Noted(note = null), DescNoted.Noted(note = "n")))
+        check(Json { explicitNulls = false }, DescNoted.serializer(), listOf(DescNoted.Noted(note = null)))
         check(
             Json.Default,
             DescAnnotatedResult.serializer(),
@@ -1175,6 +1249,18 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
         }
         val kindJson = Json { classDiscriminator = "kind" }
         val outcomes = listOf(DescOutcome.Succeeded("2026-01-01"), DescOutcome.Cancelled)
+        check(
+            Json.Default,
+            typeOf<DescNoted>(),
+            DescNoted.serializer(),
+            listOf(DescNoted.Noted(note = null), DescNoted.Noted(note = "n")),
+        )
+        check(
+            Json { explicitNulls = false },
+            typeOf<DescNoted>(),
+            DescNoted.serializer(),
+            listOf(DescNoted.Noted(note = null)),
+        )
         check(
             Json.Default,
             typeOf<DescAnnotatedResult>(),

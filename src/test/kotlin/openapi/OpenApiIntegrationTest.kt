@@ -79,6 +79,10 @@ data class ResultBodyPayload(val body: Body<DescAnnotatedResult>) : RequestPaylo
 
 data class ResultResponse(val body: ResponseBody<DescAnnotatedResult>) : OkResponsePayload()
 
+data class NullabilityBodyPayload(val body: Body<DescNullability>) : RequestPayload
+
+data class NullabilityResponse(val body: ResponseBody<DescNullability>) : OkResponsePayload()
+
 data class NestedOuterResponse(val body: ResponseBody<DescNestedOuter>) : OkResponsePayload()
 
 data class NestedInnerResponse(val body: ResponseBody<DescNestedOuter.Inner>) : OkResponsePayload()
@@ -278,6 +282,45 @@ class OpenApiIntegrationTest : ShouldSpec({
             }
             val response = client.get("/openapi.json")
             response.status shouldBe HttpStatusCode.NotFound
+        }
+    }
+
+    should("require a nullable property without a default under the json given to the plugin") {
+        testApplication {
+            install(ContentNegotiation) { json() }
+            install(OpenApi) {
+                spec = openApiSpec()
+                json = Json.Default
+            }
+            routing {
+                serveOpenApiSpec("/openapi.json")
+                post<NullabilityBodyPayload, NullabilityResponse>("/nullability") {
+                    NullabilityResponse(ResponseBody(payload.body.value()))
+                }
+            }
+            val specJson = Json.decodeFromString<JsonObject>(client.get("/openapi.json").bodyAsText())
+            specJson.at("components", "schemas", "DescNullability", "required") shouldBe
+                Json.parseToJsonElement("""["plain", "nullable"]""")
+        }
+    }
+
+    should("leave a nullable property optional when the json given to the plugin has explicitNulls off") {
+        val wireJson = Json { explicitNulls = false }
+        testApplication {
+            install(ContentNegotiation) { json(wireJson) }
+            install(OpenApi) {
+                spec = openApiSpec()
+                json = wireJson
+            }
+            routing {
+                serveOpenApiSpec("/openapi.json")
+                post<NullabilityBodyPayload, NullabilityResponse>("/nullability") {
+                    NullabilityResponse(ResponseBody(payload.body.value()))
+                }
+            }
+            val specJson = Json.decodeFromString<JsonObject>(client.get("/openapi.json").bodyAsText())
+            specJson.at("components", "schemas", "DescNullability", "required") shouldBe
+                Json.parseToJsonElement("""["plain"]""")
         }
     }
 
