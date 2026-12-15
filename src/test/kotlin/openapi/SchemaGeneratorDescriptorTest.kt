@@ -11,6 +11,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.serialization.Contextual
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -72,6 +73,16 @@ data class DescUserWithAddress(val user: DescSimpleUser, val address: DescAddres
 
 @Serializable
 data class DescOptionalFields(val required: String, val optional: String = "default", val nullable: String?)
+
+@Serializable
+data class DescNullability(
+    val plain: String,
+    val nullable: String?,
+    val nullDefault: String? = null,
+    val valueDefault: String? = "x",
+    val plainDefault: String = "y",
+    @EncodeDefault val alwaysEncoded: String? = null,
+)
 
 @Serializable
 data class DescWithList(val items: List<String>, val nested: List<DescSimpleUser>)
@@ -605,6 +616,18 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
         }
     }
 
+    fun requiredOnTheWire(wireJson: Json): Set<String> {
+        val serializer = DescNullability.serializer()
+        val encodings = listOf(
+            DescNullability(plain = "p", nullable = null),
+            DescNullability("p", "n", nullDefault = "d", valueDefault = null, plainDefault = "z", alwaysEncoded = "a"),
+        ).map { wireJson.encodeToJsonElement(serializer, it).jsonObject }
+        val alwaysWritten = encodings.map { it.keys }.reduce { acc, keys -> acc intersect keys }
+        return alwaysWritten.filter { key ->
+            encodings.all { runCatching { wireJson.decodeFromJsonElement(serializer, JsonObject(it - key)) }.isFailure }
+        }.toSet()
+    }
+
     fun variant(discriminator: String, serialName: String, fields: Map<String, JsonSchema>) = TypeDefinition(
         type = "object",
         properties = fields + (discriminator to EnumDefinition(enum = setOf(serialName))),
@@ -648,12 +671,37 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
     should("handle optional and nullable fields") {
         val (schema, _) = generate(DescOptionalFields.serializer().descriptor)
         schema.shouldBeInstanceOf<TypeDefinition>()
-        // "required" is required, "optional" has default, "nullable" is nullable
-        schema.required shouldBe setOf("required")
+        // "optional" has a default, "nullable" has none
+        schema.required shouldBe setOf("required", "nullable")
         // nullable field should be OneOfDefinition with null
         val nullableProp = schema.properties!!["nullable"]
         nullableProp.shouldBeInstanceOf<OneOfDefinition>()
         nullableProp.oneOf.any { it is NullableDefinition } shouldBe true
+    }
+
+    should("require a property without a default, nullable or not, when explicitNulls is on") {
+        val byDescriptor = SchemaGenerator.fromDescriptor(
+            DescNullability.serializer().descriptor, Json.Default, mutableMapOf(), mutableMapOf(),
+        )
+        val byReflection = SchemaGenerator.fromTypeToSchema(
+            typeOf<DescNullability>(), Json.Default, mutableMapOf(), mutableMapOf(),
+        )
+        requiredOnTheWire(Json.Default) shouldBe setOf("plain", "nullable")
+        byDescriptor.shouldBeInstanceOf<TypeDefinition>().required shouldBe setOf("plain", "nullable")
+        byReflection.shouldBeInstanceOf<TypeDefinition>().required shouldBe setOf("plain", "nullable")
+    }
+
+    should("leave a nullable property without a default optional when explicitNulls is off") {
+        val wireJson = Json { explicitNulls = false }
+        val byDescriptor = SchemaGenerator.fromDescriptor(
+            DescNullability.serializer().descriptor, wireJson, mutableMapOf(), mutableMapOf(),
+        )
+        val byReflection = SchemaGenerator.fromTypeToSchema(
+            typeOf<DescNullability>(), wireJson, mutableMapOf(), mutableMapOf(),
+        )
+        requiredOnTheWire(wireJson) shouldBe setOf("plain")
+        byDescriptor.shouldBeInstanceOf<TypeDefinition>().required shouldBe setOf("plain")
+        byReflection.shouldBeInstanceOf<TypeDefinition>().required shouldBe setOf("plain")
     }
 
     should("generate schema for list of primitives") {

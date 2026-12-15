@@ -182,7 +182,8 @@ object SchemaGenerator {
                 false -> elementSchema
             }
             props[name] = nullChecked
-            if (!descriptor.isElementOptional(i) && !elementDescriptor.isNullable) {
+            val optional = descriptor.isElementOptional(i)
+            if (json.requiresProperty(optional = optional, nullable = elementDescriptor.isNullable)) {
                 required.add(name)
             }
         }
@@ -549,18 +550,25 @@ object SchemaGenerator {
         val required = serializableProperties(clazz)
             .asSequence()
             .filterNot { it.javaField == null }
-            .filterNot { it.returnType.isMarkedNullable }
-            .filterNot { prop ->
-                clazz.primaryConstructor
-                    ?.parameters
-                    ?.find { it.name == prop.name }
-                    ?.isOptional
-                    ?: false
+            .filter { prop ->
+                json.requiresProperty(
+                    optional = clazz.primaryConstructor
+                        ?.parameters
+                        ?.find { it.name == prop.name }
+                        ?.isOptional
+                        ?: false,
+                    nullable = prop.returnType.isMarkedNullable,
+                )
             }
             .map { serializableName(it) }
             .toSet()
         return TypeDefinition(type = "object", properties = props, required = required)
     }
+
+    // Without a default, kotlinx writes a nullable property even when null and fails to decode without it,
+    // unless explicitNulls is off.
+    private fun Json.requiresProperty(optional: Boolean, nullable: Boolean): Boolean =
+        !optional && (configuration.explicitNulls || !nullable)
 
     private fun handleNestedGenerics(
         typeMap: Map<KTypeParameter, KTypeProjection>,
