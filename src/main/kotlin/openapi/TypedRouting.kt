@@ -218,8 +218,7 @@ class RequestPlan private constructor(
             kClass.objectInstance?.let {
                 return RequestPlan(it, null, listOf())
             }
-            @Suppress("UNCHECKED_CAST")
-            val constructor = kClass.primaryConstructor as? KFunction<Any>
+            val constructor: KFunction<Any> = kClass.primaryConstructor
                 ?: error("Payload ${kClass.simpleName} must have a primary constructor")
             val extractors = constructor.parameters.map { param ->
                 val paramType = param.type

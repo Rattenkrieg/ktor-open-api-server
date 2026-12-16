@@ -2,6 +2,20 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.maven.publish)
+    alias(libs.plugins.versions)
+}
+
+fun isNonStable(version: String): Boolean {
+    val stableKeyword = listOf("RELEASE", "FINAL", "GA").any { version.uppercase().contains(it) }
+    val regex = "^[0-9,.v-]+(-r)?$".toRegex()
+    val isStable = stableKeyword || regex.matches(version)
+    return isStable.not()
+}
+
+tasks.withType<com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask> {
+    rejectVersionIf {
+        isNonStable(candidate.version)
+    }
 }
 
 group = "io.github.rattenkrieg"
@@ -14,10 +28,10 @@ sourceSets {
     }
 }
 
-val testOpenApiImplementation by configurations.getting {
+configurations.named("testOpenApiImplementation") {
     extendsFrom(configurations.testImplementation.get())
 }
-val testOpenApiRuntimeOnly by configurations.getting {
+configurations.named("testOpenApiRuntimeOnly") {
     extendsFrom(configurations.testRuntimeOnly.get())
 }
 
@@ -34,14 +48,14 @@ dependencies {
     testImplementation(libs.kotest.runner.junit5)
     testImplementation(libs.kotest.assertions.core)
 
-    testOpenApiImplementation(libs.openapi.generator)
+    "testOpenApiImplementation"(libs.openapi.generator)
 }
 
 tasks.test {
     useJUnitPlatform()
 }
 
-val testOpenApi by tasks.registering(Test::class) {
+val testOpenApi = tasks.register<Test>("testOpenApi") {
     testClassesDirs = sourceSets["testOpenApi"].output.classesDirs
     classpath = sourceSets["testOpenApi"].runtimeClasspath
     useJUnitPlatform()
