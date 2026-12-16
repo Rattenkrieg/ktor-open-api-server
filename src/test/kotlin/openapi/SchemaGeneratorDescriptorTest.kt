@@ -225,7 +225,7 @@ object DescCustomVariantSerializer : KSerializer<DescCustomSealed.Custom> {
     override fun serialize(encoder: Encoder, value: DescCustomSealed.Custom) =
         encoder.encodeStructure(descriptor) { encodeStringElement(descriptor, 0, value.v) }
     override fun deserialize(decoder: Decoder): DescCustomSealed.Custom = decoder.decodeStructure(descriptor) {
-        decodeElementIndex(descriptor)
+        val _ = decodeElementIndex(descriptor)
         DescCustomSealed.Custom(decodeStringElement(descriptor, 0))
     }
 }
@@ -661,8 +661,8 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
         schema.shouldBeInstanceOf<TypeDefinition>()
         schema.type shouldBe "object"
         schema.properties!!.keys shouldBe setOf("name", "age")
-        schema.properties!!["name"] shouldBe TypeDefinition.STRING
-        schema.properties!!["age"] shouldBe TypeDefinition.INT
+        schema.properties["name"] shouldBe TypeDefinition.STRING
+        schema.properties["age"] shouldBe TypeDefinition.INT
         schema.required shouldBe setOf("name", "age")
     }
 
@@ -671,9 +671,9 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
         schema.shouldBeInstanceOf<TypeDefinition>()
         schema.type shouldBe "object"
         schema.properties!!["user"].shouldBeInstanceOf<ReferenceDefinition>()
-        schema.properties!!["address"].shouldBeInstanceOf<ReferenceDefinition>()
+        schema.properties["address"].shouldBeInstanceOf<ReferenceDefinition>()
         // Cache should contain the nested types
-        cache.values.any { it is TypeDefinition && (it as TypeDefinition).properties?.containsKey("street") == true } shouldBe true
+        cache.values.any { it is TypeDefinition && it.properties?.containsKey("street") == true } shouldBe true
     }
 
     should("handle optional and nullable fields") {
@@ -789,14 +789,14 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
         schema.shouldBeInstanceOf<TypeDefinition>()
         // The userId field should be unwrapped to String since DescUserId is a value class wrapping String
         schema.properties!!["userId"] shouldBe TypeDefinition.STRING
-        schema.properties!!["name"] shouldBe TypeDefinition.STRING
+        schema.properties["name"] shouldBe TypeDefinition.STRING
     }
 
     should("respect @SerialName on properties") {
         val (schema, _) = generate(DescWithSerialName.serializer().descriptor)
         schema.shouldBeInstanceOf<TypeDefinition>()
         schema.properties!!.keys shouldBe setOf("user_name", "age")
-        schema.properties!!["user_name"] shouldBe TypeDefinition.STRING
+        schema.properties["user_name"] shouldBe TypeDefinition.STRING
     }
 
     should("generate schema for sealed interface with discriminator") {
@@ -873,7 +873,7 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
         val (schema, cache) = generate(DescTwoRefsToSameType.serializer().descriptor)
         schema.shouldBeInstanceOf<TypeDefinition>()
         val firstRef = schema.properties!!["first"]
-        val secondRef = schema.properties!!["second"]
+        val secondRef = schema.properties["second"]
         firstRef.shouldBeInstanceOf<ReferenceDefinition>()
         secondRef.shouldBeInstanceOf<ReferenceDefinition>()
         firstRef.`$ref` shouldBe secondRef.`$ref`
@@ -884,7 +884,7 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
         val (schema, cache) = generate(DescWithCollidingStatuses.serializer().descriptor)
         schema.shouldBeInstanceOf<TypeDefinition>()
         val oneRef = schema.properties!!["one"]
-        val twoRef = schema.properties!!["two"]
+        val twoRef = schema.properties["two"]
         oneRef.shouldBeInstanceOf<ReferenceDefinition>()
         twoRef.shouldBeInstanceOf<ReferenceDefinition>()
         val oneSlug = oneRef.`$ref`.removePrefix("#/components/schemas/")
@@ -939,7 +939,7 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
         )
         schema.shouldBeInstanceOf<TypeDefinition>()
         schema.properties!!["id"] shouldBe TypeDefinition.STRING
-        schema.properties!!["name"] shouldBe TypeDefinition.STRING
+        schema.properties["name"] shouldBe TypeDefinition.STRING
     }
 
     should("produce different slugs for same-named classes in different enclosing objects") {
@@ -1119,7 +1119,7 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
         )
         schema.shouldBeInstanceOf<TypeDefinition>()
         schema.properties!!["id"] shouldBe TypeDefinition.UUID
-        schema.properties!!["name"] shouldBe TypeDefinition.STRING
+        schema.properties["name"] shouldBe TypeDefinition.STRING
     }
 
     should("fall back to well-known Instant schema when no module serializer registered") {
@@ -1139,7 +1139,7 @@ class SchemaGeneratorDescriptorTest : ShouldSpec({
         )
         schema.shouldBeInstanceOf<TypeDefinition>()
         schema.properties!!["id"] shouldBe TypeDefinition.UUID
-        schema.properties!!["name"] shouldBe TypeDefinition.STRING
+        schema.properties["name"] shouldBe TypeDefinition.STRING
     }
 
     should("generate array schema for List of @Contextual UUID") {

@@ -1,9 +1,9 @@
 [versions]
-kotlin = "2.4.10"
-ktor = "3.5.2"
-kotest = "6.2.3"
+kotlin = "2.5.0"
+ktor = "3.6.2"
+kotest = "6.2.7"
 
-openapi-generator = "7.24.0"
+openapi-generator = "7.28.0"
 
 [libraries]
 openapi-generator = { module = "org.openapitools:openapi-generator", version.ref = "openapi-generator" }
@@ -23,3 +23,4 @@ kotest-assertions-core = { module = "io.kotest:kotest-assertions-core", version.
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 maven-publish = { id = "com.vanniktech.maven.publish", version = "0.37.0" }
+versions = { id = "io.github.ben-manes.versions", version = "0.67.0" }

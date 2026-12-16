@@ -642,7 +642,7 @@ object SchemaGenerator {
 
     private fun JsonSchema.isObjectOrEnum(): Boolean {
         val isObj = this is TypeDefinition && type == "object"
-        val isObjOneOf = this is OneOfDefinition && oneOf.any { it is TypeDefinition && (it as TypeDefinition).type == "object" }
+        val isObjOneOf = this is OneOfDefinition && oneOf.any { it is TypeDefinition && it.type == "object" }
         val isEnum = this is EnumDefinition
         val isEnumOneOf = this is OneOfDefinition && oneOf.any { it is EnumDefinition }
         return isObj || isObjOneOf || isEnum || isEnumOneOf
