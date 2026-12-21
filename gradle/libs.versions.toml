@@ -1,7 +1,7 @@
 [versions]
 kotlin = "2.5.0"
-ktor = "3.6.2"
-kotest = "6.2.7"
+ktor = "3.6.3"
+kotest = "6.3.0"
 
 openapi-generator = "7.28.0"
 
