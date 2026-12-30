@@ -80,6 +80,12 @@ An `IntQueryParam` or `LongQueryParam` that does not parse, or a cookie with a b
 `StatusPages` handler, the 400 body is the exception message, for example
 `Request parameter session_id couldn't be parsed/converted to cookie`.
 
+A `Body<T>?` is `null` only when the request has no body: no byte arrives and no `Content-Length` above 0 announces
+one, with or without a `Content-Type`. A body that cannot be read as `T`, a JSON `null` and white space included, fails
+with the same exception as on a route that takes a `Body<T>`. Two cases still give `null`: a chunked request whose
+connection drops before the first chunk, which Netty reports as an empty body, and a chunked body that a plugin read
+first and replays without a `Content-Type` a converter takes, or as a JSON `null`.
+
 A `PathParam` whose name is not a `{name}` segment of the route and a missing `Principal` throw
 `IllegalStateException` (500), because both are server wiring errors. A `PathParam` for an optional `{name?}` segment
 throws the same error when the request leaves the segment out, so a client can cause this 500.

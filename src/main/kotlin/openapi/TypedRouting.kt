@@ -7,11 +7,13 @@ import io.ktor.server.auth.AuthenticationRouteSelector
 import io.ktor.server.routing.RoutingNode
 import io.ktor.server.auth.*
 import io.ktor.server.plugins.*
+import io.ktor.server.plugins.ContentTransformationException
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.util.*
 import io.ktor.util.reflect.*
+import io.ktor.utils.io.exhausted
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
@@ -22,6 +24,7 @@ import kotlin.reflect.full.findAnnotation
 import kotlin.reflect.full.isSubclassOf
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
+import kotlin.reflect.full.withNullability
 import kotlin.reflect.typeOf
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
@@ -100,14 +103,25 @@ sealed interface ParamExtractor {
 }
 
 private class BodyExtractor(val typeInfo: TypeInfo, val nullable: Boolean) : ParamExtractor {
+    private val nullableTypeInfo = TypeInfo(typeInfo.type, typeInfo.kotlinType?.withNullability(true))
+
     override suspend fun extract(call: RoutingCall): Any? {
-        return if (nullable) {
-            runCatching { call.receive<Any>(typeInfo) }.getOrNull()?.let { Body { it } }
-        } else {
-            val result = call.receive<Any>(typeInfo)
-            Body { result }
-        }
+        if (nullable && nothingToRead(call.request)) return receiveReplayed(call)?.let { Body { it } }
+        val result = call.receive<Any>(typeInfo)
+        return Body { result }
     }
+
+    // No bytes under a Content-Length above 0 is a body that was cut off, not an absent one
+    private suspend fun nothingToRead(request: RoutingRequest) =
+        (request.contentLength() ?: 0L) == 0L && request.receiveChannel().exhausted()
+
+    // The channel is also empty after a plugin has read the body, and then only receive can replay the body or refuse
+    private suspend fun receiveReplayed(call: RoutingCall): Any? =
+        try {
+            call.receive<Any?>(nullableTypeInfo)
+        } catch (_: ContentTransformationException) {
+            null
+        }
 }
 
 private class PathParamExtractor(val name: String) : ParamExtractor {
